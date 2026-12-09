@@ -106,6 +106,8 @@ void BusT4Component::busTask() {
         case WAIT_SYNC:
           // Wait for SYNC byte (0x55), ignore break bytes (0x00) and others
           if (byte == T4_SYNC) {
+            expected_size = 0;
+            packet.size = 0;
             rx_state = SIZE;
           }
           break;
@@ -113,7 +115,6 @@ void BusT4Component::busTask() {
         case SIZE:
           if (byte > 0 && byte <= 60) {
             expected_size = byte;
-            packet.size = 0;
             rx_state = DATA;
           } else {
             // Invalid size, go back to waiting for sync
@@ -169,15 +170,18 @@ void BusT4Component::busTask() {
       }
     }
 
+    // A frame that stops part-way would otherwise hold the transmit gate shut for good
+    if (rx_state != WAIT_SYNC && millis() - last_rx_ms >= BUS_IDLE_MS) {
+      ESP_LOGW(TAG, "Discarding incomplete frame (state %d, %u/%u bytes)", (int) rx_state,
+               (unsigned) packet.size, (unsigned) expected_size);
+      rx_state = WAIT_SYNC;
+    }
+
     // Transmit only between frames, and only once the bus has gone quiet
-    if (rx_state == WAIT_SYNC && millis() - last_rx_ms >= BUS_IDLE_MS) {
+    if (rx_state == WAIT_SYNC && millis() - last_rx_ms >= BUS_IDLE_MS &&
+        xTaskGetTickCount() - last_tx_time >= TX_MIN_INTERVAL) {
       T4Frame frame;
       if (xQueueReceive(txQueue_, &frame, 0)) {
-        TickType_t elapsed = xTaskGetTickCount() - last_tx_time;
-        if (elapsed < TX_MIN_INTERVAL) {
-          vTaskDelay(TX_MIN_INTERVAL - elapsed);
-        }
-
         if (frame.raw) {
           ESP_LOGD(TAG, "Sending raw: %s", hex_dump(frame.data, frame.size).c_str());
         } else {
