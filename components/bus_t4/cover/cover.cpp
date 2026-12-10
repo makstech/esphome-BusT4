@@ -1,6 +1,7 @@
 #include "cover.h"
 #include "esphome/core/log.h"
 #include "esphome/core/helpers.h"
+#include "../hex_dump.h"
 #include <cmath>
 #include <string>
 #include <algorithm>
@@ -50,6 +51,12 @@ void BusT4Cover::loop() {
     }
   }
 
+  if (current_operation == cover::COVER_OPERATION_IDLE) {
+    moving_since_ = 0;
+  } else if (moving_since_ == 0) {
+    moving_since_ = now;
+  }
+
   // Periodic status refresh every 15 seconds
   // This helps recover from missed packets and keeps state in sync
   if (init_ok_ && (now - last_status_refresh_ > 15000)) {
@@ -63,6 +70,10 @@ void BusT4Cover::loop() {
       if (has_encoder_ && !is_robus_) {
         request_position();
       }
+    } else if (now - moving_since_ > std::max(open_duration_, close_duration_) * 3 / 2 + 5000) {
+      // The end of a movement is a single event; if it was missed, only a status query ends it
+      ESP_LOGW(TAG, "Movement overdue (%us), checking status", (unsigned) ((now - moving_since_) / 1000));
+      request_status();
     }
   }
 
@@ -346,6 +357,7 @@ void BusT4Cover::parse_dep_packet(const T4Packet &packet) {
         break;
 
       case STA_STOPPED:
+      case STA_STOPPED_ALT:  // Alternate code used by Robus
       case OP_STOPPED:
         ESP_LOGI(TAG, "Gate stopped (mid-movement)");
         cancel_learning();  // Stopped mid-movement, can't learn
@@ -395,8 +407,9 @@ void BusT4Cover::parse_dep_packet(const T4Packet &packet) {
     publish_state_if_changed();
   }
 
-  // Check for STA (status during movement) packets
-  if (command == STA) {
+  // Check for STA (status during movement) packets. Robus sends them without the 0x80 bit (0x40),
+  // the same way it answers RUN.
+  if (command == STA || command == (STA - 0x80)) {
     uint8_t status = packet.data[DEP_DATA_OFFSET];
     uint16_t pos = 0;
 
@@ -469,7 +482,7 @@ void BusT4Cover::parse_dmp_packet(const T4Packet &packet) {
 
   if (payload_len > 0 && packet.size >= DATA_OFFSET + payload_len) {
     ESP_LOGV(TAG, "DMP payload (%d): %s", payload_len,
-             format_hex_pretty(packet.data + DATA_OFFSET, payload_len).c_str());
+             hex_dump(packet.data + DATA_OFFSET, payload_len).c_str());
   }
 
   // Check for errors
@@ -590,6 +603,11 @@ void BusT4Cover::parse_dmp_packet(const T4Packet &packet) {
             ESP_LOGW(TAG, "Gate stopped at unknown position (estimated %.0f%%)", this->position * 100);
           }
           break;
+      }
+      if (current_operation == cover::COVER_OPERATION_IDLE) {
+        cancel_learning();
+        target_position_ = -1.0f;
+        movement_start_time_ = 0;
       }
       awaiting_confirmation_ = false;
       publish_state_if_changed();
@@ -1187,7 +1205,7 @@ void BusT4Cover::send_raw_cmd(const std::string &data) {
 
   if (bytes.empty()) return;
 
-  ESP_LOGI(TAG, "Sending raw command: %s", format_hex_pretty(bytes).c_str());
+  ESP_LOGI(TAG, "Sending raw command: %s", hex_dump(bytes).c_str());
   parent_->write_raw(bytes.data(), bytes.size());
 }
 

@@ -156,6 +156,7 @@ class BusT4Cover : public cover::Cover, public BusT4Device, public Component {
   uint32_t open_duration_{20000};   // Time to fully open (ms) - default 20s
   uint32_t close_duration_{20000};  // Time to fully close (ms) - default 20s
   uint32_t movement_start_time_{0}; // When current movement started
+  uint32_t moving_since_{0};        // When the cover left idle, whichever path moved it
   float position_at_start_{0.0f};   // Position when movement started
 
   // Auto-learning for open/close durations
