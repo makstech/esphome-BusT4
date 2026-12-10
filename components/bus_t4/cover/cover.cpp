@@ -51,6 +51,12 @@ void BusT4Cover::loop() {
     }
   }
 
+  if (current_operation == cover::COVER_OPERATION_IDLE) {
+    moving_since_ = 0;
+  } else if (moving_since_ == 0) {
+    moving_since_ = now;
+  }
+
   // Periodic status refresh every 15 seconds
   // This helps recover from missed packets and keeps state in sync
   if (init_ok_ && (now - last_status_refresh_ > 15000)) {
@@ -64,6 +70,10 @@ void BusT4Cover::loop() {
       if (has_encoder_ && !is_robus_) {
         request_position();
       }
+    } else if (now - moving_since_ > std::max(open_duration_, close_duration_) * 3 / 2 + 5000) {
+      // The end of a movement is a single event; if it was missed, only a status query ends it
+      ESP_LOGW(TAG, "Movement overdue (%us), checking status", (unsigned) ((now - moving_since_) / 1000));
+      request_status();
     }
   }
 
@@ -591,6 +601,11 @@ void BusT4Cover::parse_dmp_packet(const T4Packet &packet) {
             ESP_LOGW(TAG, "Gate stopped at unknown position (estimated %.0f%%)", this->position * 100);
           }
           break;
+      }
+      if (current_operation == cover::COVER_OPERATION_IDLE) {
+        cancel_learning();
+        target_position_ = -1.0f;
+        movement_start_time_ = 0;
       }
       awaiting_confirmation_ = false;
       publish_state_if_changed();
