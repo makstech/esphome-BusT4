@@ -4,6 +4,7 @@
 #include "esphome/core/log.h"
 #include "esphome/core/helpers.h"
 
+#include "hex_dump.h"
 #include "t4_packet.h"
 
 #include <esp_rom_sys.h>
@@ -13,7 +14,7 @@ namespace esphome::bus_t4 {
 static const char *TAG = "bus_t4";
 
 // Bumped when tagging a release; checked against the tag by CI
-static const char *VERSION = "1.2.2";
+static const char *VERSION = "1.2.3";
 
 // Break signal baud rate: sending 0x00 at 9200 baud produces a ~1ms low pulse
 // on a 19200 baud bus. Reference: pruwait/Nice_BusT4 nice-bust4.h
@@ -69,7 +70,7 @@ void BusT4Component::loop() {
     if (!t4_addressed_to(packet.header.to, address_)) {
       ESP_LOGD(TAG, "Packet addressed to 0x%02X.%02X, not us: %s",
                packet.header.to.address, packet.header.to.endpoint,
-               format_hex_pretty(packet.data, packet.size).c_str());
+               hex_dump(packet.data, packet.size).c_str());
     }
 
     // Dispatch to all registered devices
@@ -105,6 +106,8 @@ void BusT4Component::busTask() {
         case WAIT_SYNC:
           // Wait for SYNC byte (0x55), ignore break bytes (0x00) and others
           if (byte == T4_SYNC) {
+            expected_size = 0;
+            packet.size = 0;
             rx_state = SIZE;
           }
           break;
@@ -112,7 +115,6 @@ void BusT4Component::busTask() {
         case SIZE:
           if (byte > 0 && byte <= 60) {
             expected_size = byte;
-            packet.size = 0;
             rx_state = DATA;
           } else {
             // Invalid size, go back to waiting for sync
@@ -134,7 +136,7 @@ void BusT4Component::busTask() {
             if (header_check != packet.data[6]) {
               ESP_LOGW(TAG, "Header checksum mismatch: expected 0x%02X, got 0x%02X: %s",
                        header_check, packet.data[6],
-                       format_hex_pretty(packet.data, packet.size).c_str());
+                       hex_dump(packet.data, packet.size).c_str());
               rx_state = WAIT_SYNC;
               break;
             }
@@ -148,7 +150,7 @@ void BusT4Component::busTask() {
               if (payload_check != packet.data[packet.size - 1]) {
                 ESP_LOGW(TAG, "Payload checksum mismatch: expected 0x%02X, got 0x%02X: %s",
                          payload_check, packet.data[packet.size - 1],
-                         format_hex_pretty(packet.data, packet.size).c_str());
+                         hex_dump(packet.data, packet.size).c_str());
                 rx_state = WAIT_SYNC;
                 break;
               }
@@ -156,7 +158,7 @@ void BusT4Component::busTask() {
 
             // Both checksums valid - accept packet
             ESP_LOGD(TAG, "Received packet: %s (%d bytes)",
-                     format_hex_pretty(packet.data, packet.size).c_str(), packet.size);
+                     hex_dump(packet.data, packet.size).c_str(), packet.size);
             if (!xQueueSend(rxQueue_, &packet, pdMS_TO_TICKS(100))) {
               ESP_LOGW(TAG, "RX queue full, dropping packet");
             }
@@ -168,20 +170,23 @@ void BusT4Component::busTask() {
       }
     }
 
+    // A frame that stops part-way would otherwise hold the transmit gate shut for good
+    if (rx_state != WAIT_SYNC && millis() - last_rx_ms >= BUS_IDLE_MS) {
+      ESP_LOGW(TAG, "Discarding incomplete frame (state %d, %u/%u bytes)", (int) rx_state,
+               (unsigned) packet.size, (unsigned) expected_size);
+      rx_state = WAIT_SYNC;
+    }
+
     // Transmit only between frames, and only once the bus has gone quiet
-    if (rx_state == WAIT_SYNC && millis() - last_rx_ms >= BUS_IDLE_MS) {
+    if (rx_state == WAIT_SYNC && millis() - last_rx_ms >= BUS_IDLE_MS &&
+        xTaskGetTickCount() - last_tx_time >= TX_MIN_INTERVAL) {
       T4Frame frame;
       if (xQueueReceive(txQueue_, &frame, 0)) {
-        TickType_t elapsed = xTaskGetTickCount() - last_tx_time;
-        if (elapsed < TX_MIN_INTERVAL) {
-          vTaskDelay(TX_MIN_INTERVAL - elapsed);
-        }
-
         if (frame.raw) {
-          ESP_LOGD(TAG, "Sending raw: %s", format_hex_pretty(frame.data, frame.size).c_str());
+          ESP_LOGD(TAG, "Sending raw: %s", hex_dump(frame.data, frame.size).c_str());
         } else {
           ESP_LOGD(TAG, "Sending packet: %s",
-                   format_hex_pretty(frame.data + 2, frame.size - 3).c_str());
+                   hex_dump(frame.data + 2, frame.size - 3).c_str());
         }
         send_break();
         parent_->write_array(frame.data, frame.size);
