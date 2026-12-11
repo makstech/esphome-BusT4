@@ -164,6 +164,7 @@ class BusT4Cover : public cover::Cover, public BusT4Device, public Component {
   bool learning_open_{false};            // Currently learning open duration
   bool learning_close_{false};           // Currently learning close duration
   uint32_t learning_start_time_{0};      // When learning movement started
+  bool end_confirmed_{false};            // Position is an end the controller reported, not an estimate
   ESPPreferenceObject pref_;             // Preference storage for learned values
 
   // Timing
@@ -183,6 +184,10 @@ class BusT4Cover : public cover::Cover, public BusT4Device, public Component {
   float last_published_pos_{-1.0f};
 
   // Helper methods for learning
+  void set_confirmed_end(float position) {
+    this->position = position;
+    end_confirmed_ = true;
+  }
   void start_learning_open();
   void start_learning_close();
   void finish_learning_open();
