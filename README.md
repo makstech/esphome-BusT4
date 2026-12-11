@@ -360,16 +360,16 @@ This component uses **multiple strategies** for accurate position tracking:
 
 ### 1. Encoder Position (Primary when available)
 
-For devices that support it, the component polls encoder position during movement every 500ms. This provides the most accurate position tracking.
+For devices that support it, the component polls encoder position during movement every `position_report_interval` (1s by default). This provides the most accurate position tracking.
 
 - Encoder data is prioritized when available (updated within last 2 seconds)
 - Automatically detected - no configuration needed
 
-> **Note**: Robus devices don't support position queries during movement
+> **Note**: Robus devices don't answer position queries during movement. Those that broadcast their position while moving are tracked from the broadcasts; the rest fall back to time-based estimation.
 
 ### 2. Time-Based Estimation (Fallback)
 
-1. **Auto-Learning**: When the gate performs a complete movement (fully closed → fully open or vice versa), the duration is measured and saved
+1. **Auto-Learning**: When the gate performs a complete movement (fully closed → fully open or vice versa) starting from an end the controller has confirmed, the duration is measured and saved
 2. **Position Calculation**: During movement, position is calculated based on elapsed time
 3. **Persistence**: Learned durations are stored in flash and survive reboots
 4. **Adaptive**: If timing deviates >10% from stored value, it's automatically updated
