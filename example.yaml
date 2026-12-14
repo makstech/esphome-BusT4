@@ -77,12 +77,14 @@ button:
       - lambda: id(gate).send_cmd(CMD_STEP);
 
 # Motor controller configuration switches
-# These send SET commands to change the controller's settings
+# These send SET commands to change the controller's settings.
+# restore_mode: DISABLED keeps them from sending OFF to the controller every time the ESP boots.
 switch:
   - platform: template
     name: "Auto-Close"
     icon: "mdi:timer"
     optimistic: true
+    restore_mode: DISABLED
     turn_on_action:
       - lambda: id(gate).set_auto_close(true);
     turn_off_action:
@@ -92,6 +94,7 @@ switch:
     name: "Photo-Close"
     icon: "mdi:camera-timer"
     optimistic: true
+    restore_mode: DISABLED
     turn_on_action:
       - lambda: id(gate).set_photo_close(true);
     turn_off_action:
@@ -101,6 +104,7 @@ switch:
     name: "Always Close"
     icon: "mdi:lock"
     optimistic: true
+    restore_mode: DISABLED
     turn_on_action:
       - lambda: id(gate).set_always_close(true);
     turn_off_action:
@@ -110,6 +114,7 @@ switch:
     name: "Standby Mode"
     icon: "mdi:power-standby"
     optimistic: true
+    restore_mode: DISABLED
     turn_on_action:
       - lambda: id(gate).set_standby(true);
     turn_off_action:
@@ -119,6 +124,7 @@ switch:
     name: "Peak Mode"
     icon: "mdi:speedometer"
     optimistic: true
+    restore_mode: DISABLED
     turn_on_action:
       - lambda: id(gate).set_peak_mode(true);
     turn_off_action:
@@ -128,6 +134,7 @@ switch:
     name: "Pre-Flash Warning"
     icon: "mdi:alarm-light"
     optimistic: true
+    restore_mode: DISABLED
     turn_on_action:
       - lambda: id(gate).set_pre_flash(true);
     turn_off_action:

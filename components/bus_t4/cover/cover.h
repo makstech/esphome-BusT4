@@ -77,7 +77,7 @@ class BusT4Cover : public cover::Cover, public BusT4Device, public Component {
   void set_photo_close(bool enable);     // L2 - Close after photo sensor clears
   void set_always_close(bool enable);    // L3 - Always close (ignore hold-open)
   void set_standby(bool enable);         // Standby mode (power saving)
-  void set_peak_mode(bool enable);       // Peak mode (faster operation)
+  void set_peak_mode(bool enable);       // Peak (extra torque at the start of a movement)
   void set_pre_flash(bool enable);       // Pre-flash warning light
 
   // Raw command for debugging/testing
