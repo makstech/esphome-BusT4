@@ -22,8 +22,9 @@ cover::CoverTraits BusT4Cover::get_traits() {
 }
 
 void BusT4Cover::setup() {
-  // Initialize with unknown position
-  this->position = cover::COVER_OPEN;
+  // Unknown until the controller reports an end. A cover has no "unknown" state, so start half
+  // open, which still reads as open.
+  this->position = 0.5f;
   this->current_operation = cover::COVER_OPERATION_IDLE;
 
   // Load learned durations from flash
