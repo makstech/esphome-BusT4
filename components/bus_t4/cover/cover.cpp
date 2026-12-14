@@ -358,8 +358,15 @@ void BusT4Cover::parse_dep_packet(const T4Packet &packet) {
         movement_start_time_ = 0;
         break;
 
-      case STA_STOPPED:
       case STA_STOPPED_ALT:  // Alternate code used by Robus
+        // With no cause it reports a photocell clearing while the gate keeps moving
+        if (packet.size > DEP_DATA_OFFSET + 2 && packet.data[DEP_DATA_OFFSET + 1] == 0x00) {
+          ESP_LOGD(TAG, "0x88 without a cause, checking status");
+          request_status();
+          return;
+        }
+        [[fallthrough]];
+      case STA_STOPPED:
       case OP_STOPPED:
         ESP_LOGI(TAG, "Gate stopped (mid-movement)");
         cancel_learning();  // Stopped mid-movement, can't learn
