@@ -413,6 +413,29 @@ void BusT4Cover::parse_dep_packet(const T4Packet &packet) {
 
   // Check for STA (status during movement) packets. Robus sends them without the 0x80 bit (0x40),
   // the same way it answers RUN.
+  // Some Robus units (RBS600) send a second 0x40 variant, <dir>.<posHi>.<posLo>.FF.FF: direction
+  // 0 opening / 1 closing, position in percent
+  if (command == (STA - 0x80) && !is_walky_ && packet.size >= 15 &&
+      packet.data[DEP_DATA_OFFSET + 3] == 0xFF && packet.data[DEP_DATA_OFFSET + 4] == 0xFF) {
+    uint8_t dir = packet.data[DEP_DATA_OFFSET];
+    uint16_t pct = (packet.data[DEP_DATA_OFFSET + 1] << 8) | packet.data[DEP_DATA_OFFSET + 2];
+    ESP_LOGD(TAG, "STA percent packet: dir=0x%02X, pos=%d%%", dir, pct);
+    if (pct > 100) return;
+    if (dir == 0x00) {
+      current_operation = cover::COVER_OPERATION_OPENING;
+    } else if (dir == 0x01) {
+      current_operation = cover::COVER_OPERATION_CLOSING;
+    }
+    end_confirmed_ = false;
+    if ((pos_max_from_cu_ || pos_max_learned_ || encoder_max_ > 0) && pos_max_ > pos_min_) {
+      update_position(pos_min_ + static_cast<uint16_t>((pos_max_ - pos_min_) * pct / 100));
+    } else {
+      this->position = pct / 100.0f;
+    }
+    publish_state_if_changed();
+    return;
+  }
+
   if (command == STA || command == (STA - 0x80)) {
     uint8_t status = packet.data[DEP_DATA_OFFSET];
     uint16_t pos = 0;
