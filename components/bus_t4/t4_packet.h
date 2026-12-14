@@ -80,7 +80,7 @@ enum T4InfoCommand : uint8_t {
   INF_MAX_OPN = 0x12,    // Max encoder position
   INF_POS_MAX = 0x18,    // Open position
   INF_POS_MIN = 0x19,    // Close position
-  INF_IO = 0xD1,         // Input/output state (limit switches)
+  INF_IO = 0xD1,         // Input/output diagnostics
 
   // Configuration parameters (settable)
   CFG_AUTOCLS = 0x80,    // Auto-close (L1) - 0x00=off, 0x01=on
