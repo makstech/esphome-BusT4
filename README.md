@@ -265,7 +265,7 @@ You can change motor controller settings via lambdas. These send SET commands to
 | `set_photo_close(bool)` | L2 - Close after photo sensor clears |
 | `set_always_close(bool)` | L3 - Always close (ignore hold-open) |
 | `set_standby(bool)` | Enable/disable standby mode (power saving) |
-| `set_peak_mode(bool)` | Enable/disable peak mode (faster operation) |
+| `set_peak_mode(bool)` | Enable/disable peak (extra torque at the start of a movement) |
 | `set_pre_flash(bool)` | Enable/disable pre-flash warning light |
 
 Example usage with buttons:
@@ -291,6 +291,7 @@ switch:
     name: "Auto-Close"
     icon: "mdi:timer"
     optimistic: true
+    restore_mode: DISABLED
     turn_on_action:
       - lambda: id(gate).set_auto_close(true);
     turn_off_action:
@@ -300,34 +301,29 @@ switch:
     name: "Pre-Flash Warning"
     icon: "mdi:alarm-light"
     optimistic: true
+    restore_mode: DISABLED
     turn_on_action:
       - lambda: id(gate).set_pre_flash(true);
     turn_off_action:
       - lambda: id(gate).set_pre_flash(false);
 ```
 
+Keep `restore_mode: DISABLED` on these switches. Without it ESPHome turns a template switch off when it boots and runs `turn_off_action`, which would send OFF to the controller on every restart. A switch shows the last state set from Home Assistant, not what the controller holds.
+
 ### Raw Configuration Parameters
 
-In addition to the named methods (`set_auto_close`, `set_standby`, etc.), you can set any controller parameter by its raw hex address using `send_config_set()`:
+In addition to the named methods (`set_auto_close`, `set_standby`, etc.), `send_config_set(register, value)` writes one byte to any controller register:
 
 ```yaml
-number:
-  - platform: template
-    name: "Motor Force"
-    min_value: 0
-    max_value: 100
-    step: 5
-    set_action:
-      - lambda: 'id(gate).send_config_set(0x92, (uint8_t)x);'
-
-  - platform: template
-    name: "Pause Duration"
-    min_value: 0
-    max_value: 250
-    unit_of_measurement: "s"
-    set_action:
-      - lambda: 'id(gate).send_config_set(0x88, (uint8_t)x);'
+    turn_on_action:
+      - lambda: 'id(gate).send_config_set(0x80, 1);'
 ```
+
+Registers differ between control units, and a wrong write changes how the gate behaves, so only write a register you have checked on your unit:
+
+- Some registers are wider than one byte (the auto-close pause `0x81` is two bytes on a ROBO600), and `send_config_set()` can't write those.
+- A unit may acknowledge a write and keep its old value; a ROBO600 does this for auto-close.
+- Speed (`0x42`/`0x43`) and force (`0x4A`/`0x4B`) use a different scale on each family, and force is set per motor on MC824H.
 
 ### Raw Command for Debugging
 
