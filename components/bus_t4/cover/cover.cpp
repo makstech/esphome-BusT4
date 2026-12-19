@@ -54,8 +54,9 @@ void BusT4Cover::loop() {
 
   if (current_operation == cover::COVER_OPERATION_IDLE) {
     moving_since_ = 0;
-  } else if (moving_since_ == 0) {
+  } else if (moving_since_ == 0 || current_operation != moving_op_) {
     moving_since_ = now;
+    moving_op_ = current_operation;
   }
 
   // Periodic status refresh every 15 seconds
@@ -71,9 +72,10 @@ void BusT4Cover::loop() {
       if (has_encoder_ && !is_robus_) {
         request_position();
       }
-    } else if (now - moving_since_ > std::max(open_duration_, close_duration_) * 3 / 2 + 5000) {
+    } else if (movement_overdue(now)) {
       // The end of a movement is a single event; if it was missed, only a status query ends it
       ESP_LOGW(TAG, "Movement overdue (%us), checking status", (unsigned) ((now - moving_since_) / 1000));
+      overdue_check_ = true;
       request_status();
     }
   }
@@ -219,14 +221,19 @@ void BusT4Cover::control(const cover::CoverCall &call) {
 
   if (call.get_position().has_value()) {
     float pos = *call.get_position();
+    // A repeated command stops a moving gate on some controllers; once the movement is overdue the
+    // state is stale and the gate is standing still, so send it then
+    bool overdue = movement_overdue(millis());
+    if (overdue)
+      moving_since_ = millis();  // the command starts a new movement
 
     if (pos == cover::COVER_OPEN) {
-      if (current_operation != cover::COVER_OPERATION_OPENING) {
+      if (current_operation != cover::COVER_OPERATION_OPENING || overdue) {
         ESP_LOGD(TAG, "Opening cover");
         send_cmd(CMD_OPEN);
       }
     } else if (pos == cover::COVER_CLOSED) {
-      if (current_operation != cover::COVER_OPERATION_CLOSING) {
+      if (current_operation != cover::COVER_OPERATION_CLOSING || overdue) {
         ESP_LOGD(TAG, "Closing cover");
         send_cmd(CMD_CLOSE);
       }
@@ -235,12 +242,12 @@ void BusT4Cover::control(const cover::CoverCall &call) {
       // For now, we just open/close based on direction
       target_position_ = pos;
       if (pos > this->position) {
-        if (current_operation != cover::COVER_OPERATION_OPENING) {
+        if (current_operation != cover::COVER_OPERATION_OPENING || overdue) {
           ESP_LOGD(TAG, "Opening cover to %.0f%%", pos * 100);
           send_cmd(CMD_OPEN);
         }
       } else {
-        if (current_operation != cover::COVER_OPERATION_CLOSING) {
+        if (current_operation != cover::COVER_OPERATION_CLOSING || overdue) {
           ESP_LOGD(TAG, "Closing cover to %.0f%%", pos * 100);
           send_cmd(CMD_CLOSE);
         }
@@ -640,7 +647,13 @@ void BusT4Cover::parse_dmp_packet(const T4Packet &packet) {
             ESP_LOGW(TAG, "Gate stopped at unknown position (estimated %.0f%%)", this->position * 100);
           }
           break;
+        default:
+          if (overdue_check_) {
+            ESP_LOGW(TAG, "Unhandled status 0x%02X for an overdue movement", gate_status);
+          }
+          break;
       }
+      overdue_check_ = false;
       if (gate_status != STA_OPENED && gate_status != STA_CLOSED)
         end_confirmed_ = false;
       if (current_operation == cover::COVER_OPERATION_IDLE) {
@@ -935,6 +948,10 @@ void BusT4Cover::init_oxi_device() {
 void BusT4Cover::request_position() {
   if (parent_ == nullptr || force_estimated_position_) return;
   send_info_request(FOR_CU, INF_CUR_POS);
+}
+
+bool BusT4Cover::movement_overdue(uint32_t now) const {
+  return moving_since_ != 0 && now - moving_since_ > std::max(open_duration_, close_duration_) * 3 / 2 + 5000;
 }
 
 void BusT4Cover::request_status() {
