@@ -157,6 +157,8 @@ class BusT4Cover : public cover::Cover, public BusT4Device, public Component {
   uint32_t close_duration_{20000};  // Time to fully close (ms) - default 20s
   uint32_t movement_start_time_{0}; // When current movement started
   uint32_t moving_since_{0};        // When the cover left idle, whichever path moved it
+  cover::CoverOperation moving_op_{cover::COVER_OPERATION_IDLE};  // Direction moving_since_ belongs to
+  bool overdue_check_{false};       // The next status answer is for an overdue movement
   float position_at_start_{0.0f};   // Position when movement started
 
   // Auto-learning for open/close durations
@@ -195,6 +197,9 @@ class BusT4Cover : public cover::Cover, public BusT4Device, public Component {
   void cancel_learning();
   void save_learned_durations();
   void load_learned_durations();
+
+  // Longer than any real movement: the state is stale
+  bool movement_overdue(uint32_t now) const;
 
   // Request status confirmation after unexpected stop
   void request_status_confirmation();
