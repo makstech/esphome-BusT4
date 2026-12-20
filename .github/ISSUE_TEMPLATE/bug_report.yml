@@ -35,6 +35,8 @@ body:
         down to the end of the `[C][bus_t4.cover:...]` block. This reports the component and
         ESPHome versions, your controller's product and firmware strings, the resolved control
         unit address, and which position source is in use.
+        If you have the "Replay boot log" button from the README's Troubleshooting section,
+        press it with the logs open and paste the replayed lines too.
       render: text
     validations:
       required: true

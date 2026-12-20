@@ -402,6 +402,30 @@ Device information (manufacturer, product, firmware) is logged at startup.
 
 ## Troubleshooting
 
+### Getting a startup log
+
+The controller is identified in the first seconds after boot, usually before a log viewer is connected.
+
+- Every time logs are opened (`esphome logs`, or Logs in the ESPHome dashboard), the component prints its summary: controller address, product, firmware, position source and any info query the controller refused. That is the `[C][bus_t4...]` block.
+- For the whole startup, keep the boot log in RAM and replay it on demand (ESPHome 2026.11 or newer):
+
+```yaml
+logger:
+  boot_log_buffer_size: 8kB
+  boot_logs:
+    bus_t4: DEBUG
+    bus_t4.cover: DEBUG
+
+button:
+  - platform: template
+    name: "Replay boot log"
+    entity_category: diagnostic
+    on_press:
+      - logger.replay_boot_logs
+```
+
+Open the logs, press **Replay boot log**, and the lines from boot are printed again with their original timestamps.
+
 ### Position not updating
 
 1. Wait for a complete open/close cycle for auto-learning
