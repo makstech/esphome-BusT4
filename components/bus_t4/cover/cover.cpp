@@ -145,6 +145,13 @@ void BusT4Cover::loop() {
 void BusT4Cover::dump_config() {
   LOG_COVER("", "Bus T4 Cover", this);
   ESP_LOGCONFIG(TAG, "  Initialized: %s", init_ok_ ? "Yes" : "No");
+  if (!init_ok_) {
+    if (init_step_ == 0) {
+      ESP_LOGCONFIG(TAG, "  Discovery attempts: %u", (unsigned) discovery_attempts_);
+    } else {
+      ESP_LOGCONFIG(TAG, "  Init step: %u of 8", (unsigned) init_step_);
+    }
+  }
   const char *address_note = address_pinned_      ? " (pinned)"
                              : controller_found_  ? ""
                                                   : " (not discovered yet)";
@@ -197,6 +204,11 @@ void BusT4Cover::dump_config() {
       ESP_LOGCONFIG(TAG, "  Position source: Encoder (primary)");
     } else {
       ESP_LOGCONFIG(TAG, "  Position source: Time-based estimation");
+    }
+
+    for (uint8_t i = 0; i < refused_count_; i++) {
+      ESP_LOGCONFIG(TAG, "  Refused query: 0x%02X %s (error 0x%02X)", refused_[i].command,
+                    info_command_name(refused_[i].command), refused_[i].status);
     }
 
     // OXI receiver info
@@ -531,6 +543,7 @@ void BusT4Cover::parse_dmp_packet(const T4Packet &packet) {
 
   // Check for errors
   if (status != ERR_NONE) {
+    note_refused_query(command, status);
     // Loud while identifying the controller, quiet afterwards - a rejected poll repeats forever
     if (init_ok_) {
       ESP_LOGD(TAG, "DMP error 0x%02X for cmd=0x%02X", status, command);
@@ -952,6 +965,30 @@ void BusT4Cover::request_position() {
 
 bool BusT4Cover::movement_overdue(uint32_t now) const {
   return moving_since_ != 0 && now - moving_since_ > std::max(open_duration_, close_duration_) * 3 / 2 + 5000;
+}
+
+void BusT4Cover::note_refused_query(uint8_t command, uint8_t status) {
+  for (uint8_t i = 0; i < refused_count_; i++) {
+    if (refused_[i].command == command)
+      return;
+  }
+  if (refused_count_ < MAX_REFUSED)
+    refused_[refused_count_++] = {command, status};
+}
+
+const char *BusT4Cover::info_command_name(uint8_t command) {
+  switch (command) {
+    case INF_TYPE: return "(motor type)";
+    case INF_PRD: return "(product)";
+    case INF_MAN: return "(manufacturer)";
+    case INF_FRM: return "(firmware)";
+    case INF_POS_MAX: return "(open position)";
+    case INF_POS_MIN: return "(close position)";
+    case INF_MAX_OPN: return "(max encoder position)";
+    case INF_STATUS: return "(status)";
+    case INF_CUR_POS: return "(current position)";
+    default: return "";
+  }
 }
 
 void BusT4Cover::request_status() {

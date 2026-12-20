@@ -198,6 +198,17 @@ class BusT4Cover : public cover::Cover, public BusT4Device, public Component {
   void save_learned_durations();
   void load_learned_durations();
 
+  // Info queries the controller refused, for dump_config
+  static constexpr uint8_t MAX_REFUSED = 8;
+  struct RefusedQuery {
+    uint8_t command;
+    uint8_t status;
+  };
+  RefusedQuery refused_[MAX_REFUSED]{};
+  uint8_t refused_count_{0};
+  void note_refused_query(uint8_t command, uint8_t status);
+  static const char *info_command_name(uint8_t command);
+
   // Longer than any real movement: the state is stale
   bool movement_overdue(uint32_t now) const;
 

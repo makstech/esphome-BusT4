@@ -17,6 +17,11 @@ esp32:
 
 logger:
   baud_rate: 0  # Disable serial logging (UART is used for Bus-T4)
+  # Keep the startup in RAM for the "Replay boot log" button below (ESPHome 2026.11+)
+  boot_log_buffer_size: 8kB
+  boot_logs:
+    bus_t4: DEBUG
+    bus_t4.cover: DEBUG
 
 api:
 
@@ -75,6 +80,12 @@ button:
     icon: "mdi:gate"
     on_press:
       - lambda: id(gate).send_cmd(CMD_STEP);
+
+  - platform: template
+    name: "Replay boot log"
+    entity_category: diagnostic
+    on_press:
+      - logger.replay_boot_logs
 
 # Motor controller configuration switches
 # These send SET commands to change the controller's settings.
