@@ -150,6 +150,8 @@ class BusT4Cover : public cover::Cover, public BusT4Device, public Component {
 
   // Target position for time-based positioning
   float target_position_{-1.0f};
+  cover::CoverOperation target_op_{cover::COVER_OPERATION_IDLE};  // Direction that reaches the target
+  bool target_moving_{false};       // The gate has moved toward the target since it was set
 
   // Time-based position tracking (for gates without encoder feedback)
   // Configure open_duration and close_duration in seconds
@@ -208,6 +210,9 @@ class BusT4Cover : public cover::Cover, public BusT4Device, public Component {
   uint8_t refused_count_{0};
   void note_refused_query(uint8_t command, uint8_t status);
   static const char *info_command_name(uint8_t command);
+
+  // Stops at the target, or drops it once the gate moves the other way
+  void check_target();
 
   // Longer than any real movement: the state is stale
   bool movement_overdue(uint32_t now) const;
