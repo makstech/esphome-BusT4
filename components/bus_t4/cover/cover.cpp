@@ -124,21 +124,7 @@ void BusT4Cover::loop() {
       }
     }
 
-    // Check if we've reached target position (always check, don't rate-limit)
-    if (target_position_ >= 0.0f) {
-      bool target_reached = false;
-      if (current_operation == cover::COVER_OPERATION_OPENING && this->position >= target_position_) {
-        target_reached = true;
-      } else if (current_operation == cover::COVER_OPERATION_CLOSING && this->position <= target_position_) {
-        target_reached = true;
-      }
-
-      if (target_reached) {
-        ESP_LOGI(TAG, "Target position %.0f%% reached, stopping", target_position_ * 100);
-        send_cmd(CMD_STOP);
-        target_position_ = -1.0f;
-      }
-    }
+    check_target();
   }
 }
 
@@ -240,19 +226,21 @@ void BusT4Cover::control(const cover::CoverCall &call) {
       moving_since_ = millis();  // the command starts a new movement
 
     if (pos == cover::COVER_OPEN) {
+      target_position_ = -1.0f;
       if (current_operation != cover::COVER_OPERATION_OPENING || overdue) {
         ESP_LOGD(TAG, "Opening cover");
         send_cmd(CMD_OPEN);
       }
     } else if (pos == cover::COVER_CLOSED) {
+      target_position_ = -1.0f;
       if (current_operation != cover::COVER_OPERATION_CLOSING || overdue) {
         ESP_LOGD(TAG, "Closing cover");
         send_cmd(CMD_CLOSE);
       }
     } else {
-      // Partial position requested - calculate target encoder position
-      // For now, we just open/close based on direction
       target_position_ = pos;
+      target_op_ = pos > this->position ? cover::COVER_OPERATION_OPENING : cover::COVER_OPERATION_CLOSING;
+      target_moving_ = false;
       if (pos > this->position) {
         if (current_operation != cover::COVER_OPERATION_OPENING || overdue) {
           ESP_LOGD(TAG, "Opening cover to %.0f%%", pos * 100);
@@ -1035,23 +1023,31 @@ void BusT4Cover::update_position(uint16_t encoder_pos) {
     ESP_LOGD(TAG, "Encoder position: %d -> %.1f%%", encoder_pos, pos * 100);
   }
 
-  // Check if we've reached target position
-  if (target_position_ >= 0.0f) {
-    bool reached = false;
-    if (current_operation == cover::COVER_OPERATION_OPENING && this->position >= target_position_) {
-      reached = true;
-    } else if (current_operation == cover::COVER_OPERATION_CLOSING && this->position <= target_position_) {
-      reached = true;
-    }
-
-    if (reached) {
-      ESP_LOGI(TAG, "Reached target position, stopping");
-      send_cmd(CMD_STOP);
-      target_position_ = -1.0f;
-    }
-  }
+  check_target();
 
   publish_state_if_changed();
+}
+
+void BusT4Cover::check_target() {
+  if (target_position_ < 0.0f || current_operation == cover::COVER_OPERATION_IDLE)
+    return;
+  if (current_operation != target_op_) {
+    // Reversed by a command, a remote or the controller itself; before the first move toward the
+    // target this is only the old movement still winding down
+    if (target_moving_) {
+      ESP_LOGD(TAG, "Moving away from the %.0f%% target, dropping it", target_position_ * 100);
+      target_position_ = -1.0f;
+    }
+    return;
+  }
+  target_moving_ = true;
+  bool reached = current_operation == cover::COVER_OPERATION_OPENING ? this->position >= target_position_
+                                                                     : this->position <= target_position_;
+  if (reached) {
+    ESP_LOGI(TAG, "Target position %.0f%% reached, stopping", target_position_ * 100);
+    send_cmd(CMD_STOP);
+    target_position_ = -1.0f;
+  }
 }
 
 void BusT4Cover::publish_state_if_changed() {
